@@ -1,0 +1,988 @@
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="logo">🚀 Cosmic Tasks</div>
+      <div class="subtitle">✨ Your Futuristic Task Command Center ✨</div>
+    </header>
+
+    <section class="card">
+      <div class="form-container">
+        <form id="taskForm" class="form-grid">
+          <div class="input-group">
+            <label class="input-label">🎯 Task Mission</label>
+            <input id="title" type="text" placeholder="What's your next adventure?" required />
+          </div>
+          <div class="input-group">
+            <label class="input-label">⚡ Priority</label>
+            <select id="priority">
+              <option value="low">🟢 Low</option>
+              <option value="medium">🟡 Medium</option>
+              <option value="high">🔴 High</option>
+            </select>
+          </div>
+          <div class="input-group">
+            <label class="input-label">📅 Schedule</label>
+            <input id="schedule" type="datetime-local" />
+          </div>
+          <div class="input-group">
+            <label class="input-label">⏰ Deadline</label>
+            <input id="deadline" type="datetime-local" />
+          </div>
+          <button id="addBtn" type="submit" class="btn-primary">
+            🚀 Launch Task
+          </button>
+        </form>
+
+        <div class="controls">
+          <div class="filters">
+            <select id="filterPriority" class="btn-ghost">
+              <option value="all">🌟 All Priorities</option>
+              <option value="low">🟢 Low Priority</option>
+              <option value="medium">🟡 Medium Priority</option>
+              <option value="high">🔴 High Priority</option>
+            </select>
+
+            <select id="sortBy" class="btn-ghost">
+              <option value="createdDesc">🆕 Newest First</option>
+              <option value="createdAsc">📜 Oldest First</option>
+              <option value="deadlineAsc">⏰ Deadline Soon</option>
+              <option value="priority">🎯 Priority High→Low</option>
+            </select>
+          </div>
+          
+          <div class="action-buttons">
+            <button id="clearCompleted" class="btn-small">🗑️ Clear Done</button>
+            <button id="clearAll" class="btn-small">💥 Clear All</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="list" class="task-list" aria-live="polite"></div>
+      <div id="empty" class="empty" style="display:none">
+        <div class="empty-icon">🌌</div>
+        <div>Your cosmic task universe awaits!</div>
+        <div style="font-size: 1rem; margin-top: 10px; opacity: 0.7;">Add your first mission above to get started</div>
+      </div>
+    </section>
+  </div>
+
+<script>
+(function(){
+  // Cosmic Task Manager — stores tasks in localStorage
+  const KEY = 'cosmic_tasks_v2'
+  let tasks = JSON.parse(localStorage.getItem(KEY) || '[]')
+
+  const $ = id => document.getElementById(id)
+  const list = $('list'), empty = $('empty')
+
+  function save(){ localStorage.setItem(KEY, JSON.stringify(tasks)) }
+
+  function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,7) }
+
+  function formatDate(dt){ 
+    if(!dt) return '—'; 
+    const d = new Date(dt); 
+    return d.toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true
+    });
+  }
+
+  function calcCountdown(deadline){ 
+    if(!deadline) return '';
+    const now = Date.now(); 
+    const end = new Date(deadline).getTime();
+    const diff = end - now; 
+    if(diff<=0) return 'EXPIRED';
+    
+    const sec = Math.floor(diff/1000)%60; 
+    const min = Math.floor(diff/60000)%60;
+    const hr = Math.floor(diff/3600000)%24; 
+    const days = Math.floor(diff/86400000);
+    
+    if(days > 0) return `${days}d ${hr}h`;
+    if(hr > 0) return `${hr}h ${min}m`;
+    if(min > 0) return `${min}m ${sec}s`;
+    return `${sec}s`;
+  }
+
+  function priorityClass(p){ return 'priority-' + p }
+  function priorityIcon(p){ return p==='high'? '🔴' : p==='medium'? '🟡' : '🟢' }
+
+  function render(){
+    // filter/sort
+    const filterP = $('filterPriority').value
+    const sortBy = $('sortBy').value
+    let out = tasks.slice()
+    if(filterP!=='all') out = out.filter(t=>t.priority===filterP)
+
+    if(sortBy==='createdDesc') out.sort((a,b)=>b.created-a.created)
+    if(sortBy==='createdAsc') out.sort((a,b)=>a.created-b.created)
+    if(sortBy==='deadlineAsc') out.sort((a,b)=>{ 
+      const A=a.deadline?new Date(a.deadline):new Date('2099-12-31'); 
+      const B=b.deadline?new Date(b.deadline):new Date('2099-12-31'); 
+      return A-B 
+    })
+    if(sortBy==='priority') out.sort((a,b)=>({high:3,medium:2,low:1}[b.priority]-{high:3,medium:2,low:1}[a.priority]))
+
+    list.innerHTML = ''
+    if(out.length===0){ 
+      empty.style.display='block'; 
+      return 
+    }
+    empty.style.display='none'
+
+    out.forEach((t, index)=>{
+      const el = document.createElement('div')
+      el.className = 'task' + (t.done ? ' completed' : '')
+      el.style.animationDelay = (index * 0.1) + 's'
+
+      const left = document.createElement('div')
+      left.className = 'task-left'
+      
+      const cb = document.createElement('div')
+      cb.className = 'checkbox' + (t.done ? ' checked' : '')
+      cb.onclick = ()=>{ 
+        t.done = !t.done; 
+        t.updated = Date.now(); 
+        save(); 
+        render(); 
+        // Add completion celebration
+        if(t.done) {
+          cb.style.animation = 'pulse 0.6s ease'
+          setTimeout(() => cb.style.animation = '', 600)
+        }
+      }
+
+      const info = document.createElement('div')
+      info.className = 'task-info'
+      
+      const title = document.createElement('div')
+      title.className = 'task-title' + (t.done ? ' completed' : '')
+      title.textContent = t.title
+
+      const meta = document.createElement('div')
+      meta.className = 'task-meta'
+      
+      if(t.schedule) {
+        const scheduleItem = document.createElement('div')
+        scheduleItem.className = 'meta-item'
+        scheduleItem.innerHTML = `📅 ${formatDate(t.schedule)}`
+        meta.appendChild(scheduleItem)
+      }
+      
+      if(t.deadline) {
+        const deadlineItem = document.createElement('div')
+        deadlineItem.className = 'meta-item'
+        deadlineItem.innerHTML = `⏰ ${formatDate(t.deadline)}`
+        meta.appendChild(deadlineItem)
+      }
+
+      info.appendChild(title)
+      info.appendChild(meta)
+      left.appendChild(cb)
+      left.appendChild(info)
+
+      const right = document.createElement('div')
+      right.className = 'task-right'
+      
+      const badge = document.createElement('div')
+      badge.className = 'priority-badge ' + priorityClass(t.priority)
+      badge.textContent = `${priorityIcon(t.priority)} ${t.priority.toUpperCase()}`
+      
+      const countdown = document.createElement('div')
+      countdown.className = 'countdown'
+      const countdownText = t.deadline ? calcCountdown(t.deadline) : ''
+      countdown.textContent = countdownText
+      if(countdownText === 'EXPIRED') {
+        countdown.classList.add('expired')
+      }
+
+      const actions = document.createElement('div')
+      actions.className = 'task-actions'
+      
+      const edit = document.createElement('button')
+      edit.className = 'btn-action btn-edit'
+      edit.innerHTML = '✏️ Edit'
+      edit.onclick = ()=>{ openEdit(t.id) }
+      
+      const del = document.createElement('button')
+      del.className = 'btn-action btn-delete'
+      del.innerHTML = '🗑️ Delete'
+      del.onclick = ()=>{ 
+        if(confirm('🚀 Delete this cosmic mission?')){ 
+          // Add deletion animation
+          el.style.animation = 'slideInUp 0.3s ease-out reverse'
+          setTimeout(() => {
+            tasks = tasks.filter(x=>x.id!==t.id)
+            save()
+            render()
+          }, 300)
+        } 
+      }
+
+      actions.appendChild(edit)
+      actions.appendChild(del)
+      right.appendChild(badge)
+      if(t.deadline) right.appendChild(countdown)
+      right.appendChild(actions)
+
+      el.appendChild(left)
+      el.appendChild(right)
+      list.appendChild(el)
+    })
+  }
+
+  // Form submit with enhanced UX
+  $('taskForm').addEventListener('submit', function(e){ 
+    e.preventDefault();
+    const title = $('title').value.trim(); 
+    if(!title) {
+      $('title').style.borderColor = 'var(--danger)'
+      $('title').style.animation = 'pulse 0.3s ease'
+      setTimeout(() => {
+        $('title').style.borderColor = ''
+        $('title').style.animation = ''
+      }, 300)
+      return;
+    }
+    
+    const priority = $('priority').value; 
+    const schedule = $('schedule').value || null; 
+    const deadline = $('deadline').value || null;
+    
+    const newTask = { 
+      id: uid(), 
+      title, 
+      priority, 
+      schedule, 
+      deadline, 
+      created: Date.now(), 
+      updated: Date.now(), 
+      done: false 
+    }
+    
+    tasks.push(newTask); 
+    save(); 
+    this.reset(); 
+    
+    // Add success feedback
+    const addBtn = $('addBtn')
+    const originalText = addBtn.innerHTML
+    addBtn.innerHTML = '🎉 Task Added!'
+    addBtn.style.background = 'linear-gradient(135deg, var(--success), var(--accent-3))'
+    setTimeout(() => {
+      addBtn.innerHTML = originalText
+      addBtn.style.background = ''
+    }, 1000)
+    
+    render();
+  })
+
+  // Controls
+  $('filterPriority').addEventListener('change', render)
+  $('sortBy').addEventListener('change', render)
+  
+  $('clearCompleted').addEventListener('click', ()=>{ 
+    const completedCount = tasks.filter(t=>t.done).length
+    if(completedCount === 0) {
+      alert('🌟 No completed tasks to clear!')
+      return
+    }
+    if(confirm(`🗑️ Remove ${completedCount} completed cosmic missions?`)){ 
+      tasks = tasks.filter(t=>!t.done); 
+      save(); 
+      render() 
+    } 
+  })
+  
+  $('clearAll').addEventListener('click', ()=>{ 
+    if(tasks.length === 0) {
+      alert('🌌 Your cosmic universe is already empty!')
+      return
+    }
+    if(confirm(`💥 Clear all ${tasks.length} cosmic missions? This cannot be undone!`)){ 
+      tasks = []; 
+      save(); 
+      render() 
+    } 
+  })
+
+  // Enhanced Edit modal with better UX
+  function openEdit(id){ 
+    const t = tasks.find(x=>x.id===id); 
+    if(!t) return; 
+    
+    const newTitle = prompt('✏️ Edit your cosmic mission:', t.title); 
+    if(newTitle===null) return; 
+    if(newTitle.trim()) t.title = newTitle.trim();
+    
+    const newP = prompt('⚡ Priority level (low/medium/high):', t.priority); 
+    if(newP){ 
+      const p = newP.toLowerCase(); 
+      if(['low','medium','high'].includes(p)) t.priority = p 
+    }
+    
+    const scheduleStr = t.schedule ? new Date(t.schedule).toISOString().slice(0,16) : ''
+    const newSchedule = prompt('📅 Schedule (YYYY-MM-DDTHH:MM) or leave blank:', scheduleStr); 
+    if(newSchedule!==null){ 
+      t.schedule = newSchedule.trim() ? newSchedule : null 
+    }
+    
+    const deadlineStr = t.deadline ? new Date(t.deadline).toISOString().slice(0,16) : ''
+    const newDeadline = prompt('⏰ Deadline (YYYY-MM-DDTHH:MM) or leave blank:', deadlineStr); 
+    if(newDeadline!==null){ 
+      t.deadline = newDeadline.trim() ? newDeadline : null 
+    }
+    
+    t.updated = Date.now(); 
+    save(); 
+    render(); 
+  }
+
+  // Enhanced live countdown with better performance
+  let countdownInterval;
+  function startCountdown() {
+    if(countdownInterval) clearInterval(countdownInterval)
+    countdownInterval = setInterval(() => {
+      const countdownEls = document.querySelectorAll('.countdown')
+      const taskEls = document.querySelectorAll('.task')
+      
+      taskEls.forEach((taskEl, index) => {
+        const task = tasks.find(t => !t.done) // Only update active tasks
+        if(task && task.deadline) {
+          const countdownEl = taskEl.querySelector('.countdown')
+          if(countdownEl) {
+            const newCountdown = calcCountdown(task.deadline)
+            if(countdownEl.textContent !== newCountdown) {
+              countdownEl.textContent = newCountdown
+              if(newCountdown === 'EXPIRED') {
+                countdownEl.classList.add('expired')
+              }
+            }
+          }
+        }
+      })
+    }, 1000)
+  }
+
+  // Initialize with sample task if empty
+  if(tasks.length === 0) {
+    tasks.push({
+      id: uid(),
+      title: '🎉 Welcome to your Cosmic Task Manager!',
+      priority: 'medium',
+      schedule: null,
+      deadline: new Date(Date.now() + 86400000).toISOString(), // 1 day from now
+      created: Date.now(),
+      updated: Date.now(),
+      done: false
+    })
+    save()
+  }
+
+  // Start the app
+  render()
+  startCountdown()
+
+  // Cleanup on page unload
+  window.addEventListener('beforeunload', () => {
+    if(countdownInterval) clearInterval(countdownInterval)
+  })
+
+})();
+</script>
+</body>
+</html><!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>🚀 Cosmic Task Manager</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap');
+    
+    :root {
+      --bg-primary: #0a0025;
+      --bg-secondary: #1a0040;
+      --bg-tertiary: #2d0065;
+      --card-bg: rgba(138, 43, 226, 0.1);
+      --card-border: rgba(186, 85, 211, 0.3);
+      --text-primary: #ffffff;
+      --text-secondary: #c9a9dd;
+      --text-muted: #9370db;
+      --accent-1: #ff6b35;
+      --accent-2: #f7931e;
+      --accent-3: #00d4aa;
+      --success: #00ff88;
+      --danger: #ff4757;
+      --warning: #ffa726;
+      --glow-purple: #8a2be2;
+      --glow-cyan: #00ffff;
+      --glow-pink: #ff1493;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Nunito', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: 
+        radial-gradient(circle at 20% 80%, rgba(138, 43, 226, 0.3) 0%, transparent 50%),
+        radial-gradient(circle at 80% 20%, rgba(255, 20, 147, 0.3) 0%, transparent 50%),
+        radial-gradient(circle at 40% 40%, rgba(0, 212, 255, 0.2) 0%, transparent 50%),
+        linear-gradient(135deg, var(--bg-primary) 0%, var(--bg-secondary) 50%, var(--bg-tertiary) 100%);
+      min-height: 100vh;
+      color: var(--text-primary);
+      overflow-x: hidden;
+      animation: backgroundShift 20s ease-in-out infinite;
+    }
+
+    @keyframes backgroundShift {
+      0%, 100% { filter: hue-rotate(0deg); }
+      50% { filter: hue-rotate(30deg); }
+    }
+
+    @keyframes float {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-10px); }
+    }
+
+    @keyframes glow {
+      0%, 100% { box-shadow: 0 0 20px rgba(138, 43, 226, 0.3); }
+      50% { box-shadow: 0 0 40px rgba(138, 43, 226, 0.6), 0 0 60px rgba(255, 20, 147, 0.3); }
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.05); }
+    }
+
+    @keyframes slideInUp {
+      from { 
+        opacity: 0; 
+        transform: translateY(30px); 
+      }
+      to { 
+        opacity: 1; 
+        transform: translateY(0); 
+      }
+    }
+
+    .wrap {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 40px 20px;
+      animation: slideInUp 0.8s ease-out;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 40px;
+      animation: float 6s ease-in-out infinite;
+    }
+
+    .logo {
+      font-size: 3.5rem;
+      font-weight: 800;
+      background: linear-gradient(45deg, var(--glow-purple), var(--glow-cyan), var(--glow-pink));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 10px;
+      text-shadow: 0 0 30px rgba(138, 43, 226, 0.5);
+    }
+
+    .subtitle {
+      color: var(--text-secondary);
+      font-size: 1.1rem;
+      font-weight: 600;
+      opacity: 0.8;
+    }
+
+    .card {
+      background: 
+        linear-gradient(145deg, 
+          rgba(255, 255, 255, 0.1) 0%, 
+          rgba(255, 255, 255, 0.05) 50%,
+          rgba(255, 255, 255, 0.02) 100%);
+      backdrop-filter: blur(20px);
+      border: 2px solid var(--card-border);
+      border-radius: 25px;
+      padding: 35px;
+      box-shadow: 
+        0 20px 60px rgba(0, 0, 0, 0.3),
+        inset 0 1px 0 rgba(255, 255, 255, 0.2);
+      position: relative;
+      overflow: hidden;
+      transition: all 0.3s ease;
+      animation: glow 4s ease-in-out infinite;
+    }
+
+    .card::before {
+      content: '';
+      position: absolute;
+      top: -50%;
+      left: -50%;
+      width: 200%;
+      height: 200%;
+      background: linear-gradient(45deg, transparent, rgba(255, 255, 255, 0.03), transparent);
+      transform: rotate(45deg);
+      animation: shimmer 3s linear infinite;
+    }
+
+    @keyframes shimmer {
+      0% { transform: translateX(-100%) translateY(-100%) rotate(45deg); }
+      100% { transform: translateX(100%) translateY(100%) rotate(45deg); }
+    }
+
+    .card:hover {
+      transform: translateY(-5px);
+      box-shadow: 
+        0 30px 80px rgba(0, 0, 0, 0.4),
+        0 0 50px rgba(138, 43, 226, 0.3);
+    }
+
+    .form-container {
+      position: relative;
+      z-index: 2;
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 2fr 120px 180px 180px 120px;
+      gap: 15px;
+      align-items: end;
+      margin-bottom: 25px;
+    }
+
+    .input-group {
+      position: relative;
+    }
+
+    .input-label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      margin-bottom: 5px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    input[type="text"],
+    input[type="datetime-local"],
+    select {
+      width: 100%;
+      padding: 15px 20px;
+      border: 2px solid rgba(186, 85, 211, 0.3);
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--text-primary);
+      font-size: 1rem;
+      font-weight: 600;
+      transition: all 0.3s ease;
+      backdrop-filter: blur(10px);
+    }
+
+    input[type="text"]:focus,
+    input[type="datetime-local"]:focus,
+    select:focus {
+      outline: none;
+      border-color: var(--glow-cyan);
+      background: rgba(255, 255, 255, 0.1);
+      box-shadow: 
+        0 0 20px rgba(0, 255, 255, 0.3),
+        inset 0 0 20px rgba(0, 255, 255, 0.1);
+      transform: scale(1.02);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent-1), var(--accent-2));
+      color: white;
+      padding: 15px 25px;
+      border: none;
+      border-radius: 20px;
+      font-size: 1rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      position: relative;
+      overflow: hidden;
+      box-shadow: 0 10px 30px rgba(255, 107, 53, 0.3);
+    }
+
+    .btn-primary::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: -100%;
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+      transition: left 0.5s;
+    }
+
+    .btn-primary:hover::before {
+      left: 100%;
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-2px) scale(1.05);
+      box-shadow: 0 15px 40px rgba(255, 107, 53, 0.4);
+    }
+
+    .btn-primary:active {
+      transform: translateY(0) scale(0.98);
+    }
+
+    .controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 30px 0;
+      gap: 20px;
+      flex-wrap: wrap;
+    }
+
+    .filters {
+      display: flex;
+      gap: 15px;
+      align-items: center;
+    }
+
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.05);
+      border: 2px solid rgba(186, 85, 211, 0.3);
+      color: var(--text-secondary);
+      padding: 12px 18px;
+      border-radius: 15px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      backdrop-filter: blur(10px);
+    }
+
+    .btn-ghost:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: var(--glow-purple);
+      color: var(--text-primary);
+      transform: translateY(-2px);
+    }
+
+    .action-buttons {
+      display: flex;
+      gap: 10px;
+    }
+
+    .btn-small {
+      padding: 8px 15px;
+      font-size: 0.8rem;
+      border-radius: 12px;
+      background: rgba(255, 77, 87, 0.2);
+      border: 2px solid rgba(255, 77, 87, 0.3);
+      color: var(--danger);
+      cursor: pointer;
+      transition: all 0.3s ease;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .btn-small:hover {
+      background: rgba(255, 77, 87, 0.3);
+      transform: translateY(-2px);
+    }
+
+    .task-list {
+      margin-top: 30px;
+      display: grid;
+      gap: 20px;
+    }
+
+    .task {
+      background: linear-gradient(135deg, 
+        rgba(255, 255, 255, 0.08) 0%, 
+        rgba(255, 255, 255, 0.03) 100%);
+      border: 2px solid rgba(186, 85, 211, 0.2);
+      border-radius: 20px;
+      padding: 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      transition: all 0.3s ease;
+      position: relative;
+      overflow: hidden;
+      backdrop-filter: blur(10px);
+      animation: slideInUp 0.5s ease-out;
+    }
+
+    .task::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: -100%;
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, 
+        transparent, 
+        rgba(0, 255, 255, 0.1), 
+        transparent);
+      transition: left 0.6s ease;
+    }
+
+    .task:hover::before {
+      left: 100%;
+    }
+
+    .task:hover {
+      transform: translateY(-3px) scale(1.02);
+      border-color: var(--glow-cyan);
+      box-shadow: 
+        0 15px 40px rgba(0, 0, 0, 0.3),
+        0 0 30px rgba(0, 255, 255, 0.2);
+    }
+
+    .task.completed {
+      opacity: 0.6;
+      background: linear-gradient(135deg, 
+        rgba(0, 255, 136, 0.1) 0%, 
+        rgba(0, 255, 136, 0.05) 100%);
+      border-color: rgba(0, 255, 136, 0.3);
+    }
+
+    .task-left {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      flex: 1;
+    }
+
+    .checkbox {
+      width: 30px;
+      height: 30px;
+      border: 3px solid var(--glow-purple);
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      background: rgba(138, 43, 226, 0.1);
+      position: relative;
+    }
+
+    .checkbox:hover {
+      border-color: var(--glow-cyan);
+      background: rgba(0, 255, 255, 0.1);
+      transform: scale(1.1);
+    }
+
+    .checkbox.checked {
+      background: linear-gradient(135deg, var(--success), var(--accent-3));
+      border-color: var(--success);
+      animation: pulse 0.3s ease;
+    }
+
+    .checkbox.checked::after {
+      content: '✓';
+      color: white;
+      font-weight: bold;
+      font-size: 16px;
+    }
+
+    .task-info {
+      flex: 1;
+    }
+
+    .task-title {
+      font-size: 1.2rem;
+      font-weight: 700;
+      margin-bottom: 5px;
+      color: var(--text-primary);
+      transition: all 0.3s ease;
+    }
+
+    .task-title.completed {
+      text-decoration: line-through;
+      color: var(--text-muted);
+    }
+
+    .task-meta {
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+      display: flex;
+      gap: 15px;
+      flex-wrap: wrap;
+    }
+
+    .meta-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .task-right {
+      display: flex;
+      align-items: center;
+      gap: 15px;
+    }
+
+    .priority-badge {
+      padding: 8px 16px;
+      border-radius: 20px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .priority-low {
+      background: linear-gradient(135deg, rgba(0, 212, 170, 0.2), rgba(0, 212, 170, 0.3));
+      color: var(--accent-3);
+      border: 2px solid var(--accent-3);
+    }
+
+    .priority-medium {
+      background: linear-gradient(135deg, rgba(255, 167, 38, 0.2), rgba(255, 167, 38, 0.3));
+      color: var(--warning);
+      border: 2px solid var(--warning);
+    }
+
+    .priority-high {
+      background: linear-gradient(135deg, rgba(255, 77, 87, 0.2), rgba(255, 77, 87, 0.3));
+      color: var(--danger);
+      border: 2px solid var(--danger);
+    }
+
+    .countdown {
+      font-family: 'Courier New', monospace;
+      font-weight: bold;
+      font-size: 0.9rem;
+      color: var(--accent-2);
+      min-width: 100px;
+      text-align: center;
+      padding: 8px 12px;
+      background: rgba(247, 147, 30, 0.1);
+      border-radius: 12px;
+      border: 2px solid rgba(247, 147, 30, 0.3);
+    }
+
+    .countdown.expired {
+      color: var(--danger);
+      background: rgba(255, 77, 87, 0.1);
+      border-color: rgba(255, 77, 87, 0.3);
+      animation: pulse 2s infinite;
+    }
+
+    .task-actions {
+      display: flex;
+      gap: 10px;
+    }
+
+    .btn-action {
+      padding: 8px 12px;
+      border-radius: 12px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      border: 2px solid transparent;
+    }
+
+    .btn-edit {
+      background: rgba(0, 212, 255, 0.2);
+      color: var(--glow-cyan);
+      border-color: var(--glow-cyan);
+    }
+
+    .btn-delete {
+      background: rgba(255, 77, 87, 0.2);
+      color: var(--danger);
+      border-color: var(--danger);
+    }
+
+    .btn-action:hover {
+      transform: translateY(-2px) scale(1.05);
+      box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+    }
+
+    .empty {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--text-muted);
+      font-size: 1.2rem;
+      font-weight: 600;
+      animation: float 4s ease-in-out infinite;
+    }
+
+    .empty-icon {
+      font-size: 4rem;
+      margin-bottom: 20px;
+      animation: pulse 2s ease-in-out infinite;
+    }
+
+    /* Mobile Responsiveness */
+    @media (max-width: 1024px) {
+      .form-grid {
+        grid-template-columns: 1fr;
+        gap: 15px;
+      }
+      
+      .controls {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      
+      .filters {
+        justify-content: center;
+      }
+    }
+
+    @media (max-width: 768px) {
+      .wrap {
+        padding: 20px 15px;
+      }
+      
+      .card {
+        padding: 25px;
+        border-radius: 20px;
+      }
+      
+      .logo {
+        font-size: 2.5rem;
+      }
+      
+      .task {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 15px;
+        padding: 20px;
+      }
+      
+      .task-left {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 15px;
+      }
+      
+      .task-right {
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+    }
